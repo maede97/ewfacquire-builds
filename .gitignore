@@ -1,0 +1,2 @@
+# Build artifacts (produced by the Docker build into the bind-mounted out/ dir)
+out/
