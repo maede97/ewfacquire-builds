@@ -1,9 +1,13 @@
 # Builds the Windows ewf tools (ewfacquire & friends) with the Docker
-# cross-compilation pipeline and uploads them as artifacts:
+# cross-compilation pipeline and publishes them:
 #
-#   ewfacquire-windows-x86   -> out/x86/    (Windows x86, 32-bit)
-#   ewfacquire-windows-x64   -> out/x86_64/ (Windows x64, 64-bit)
-#   ewfacquire-windows-arm64 -> out/arm64/  (Windows on ARM, ARM64)
+#   Artifacts:
+#     ewfacquire-windows-x86   -> out/x86/    (Windows x86, 32-bit)
+#     ewfacquire-windows-x64   -> out/x86_64/ (Windows x64, 64-bit)
+#     ewfacquire-windows-arm64 -> out/arm64/  (Windows on ARM, ARM64)
+#
+#   GitHub release (tag ewf-<libewf-version>, e.g. ewf-20260924):
+#     per-architecture zip archives of the tools + BUILD-INFO.txt
 name: Build Windows binaries
 
 on:
@@ -21,7 +25,7 @@ on:
       - main
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -31,6 +35,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      LIBEWF_REF: ${{ github.event.inputs.libewf_ref || '' }}
 
     steps:
       - name: Checkout
@@ -40,8 +46,6 @@ jobs:
         run: docker build -t ewfacquire-win-build .
 
       - name: Run cross-compilation pipeline
-        env:
-          LIBEWF_REF: ${{ github.event.inputs.libewf_ref || '' }}
         run: |
           mkdir -p out
           docker run --rm \
@@ -86,3 +90,80 @@ jobs:
           name: ewfacquire-windows-arm64
           path: out/arm64/
           if-no-files-found: error
+
+      - name: Package release archives
+        id: package
+        run: |
+          VERSION="$(grep -m1 '^libewf version:' out/BUILD-INFO.txt | awk '{print $3}')"
+          LIBEWF_SHA="$(grep -m1 '^libewf ref:' out/BUILD-INFO.txt | sed -E 's/.*\(([0-9a-f]+)\).*/\1/' | cut -c1-7)"
+          if [ -z "${VERSION}" ] || [ -z "${LIBEWF_SHA}" ]; then
+            echo "Could not parse version/ref from out/BUILD-INFO.txt" >&2
+            exit 1
+          fi
+
+          # Release tag: ewf-<version> for default (latest-tag) builds;
+          # builds of an explicit ref get a ref+commit suffix so they never
+          # clobber the release of the same libewf version.
+          if [ -n "${LIBEWF_REF}" ]; then
+            REF_SLUG="$(printf '%s' "${LIBEWF_REF}" | tr -c 'A-Za-z0-9._-' '-')"
+            TAG="ewf-${VERSION}-${REF_SLUG}-${LIBEWF_SHA}"
+            echo "prerelease=true" >> "${GITHUB_OUTPUT}"
+          else
+            TAG="ewf-${VERSION}"
+            echo "prerelease=false" >> "${GITHUB_OUTPUT}"
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+          # Zip the tools per architecture (includes BUILD-INFO.txt).
+          (
+            cd out
+            for arch in x86 x86_64 arm64; do
+              case "${arch}" in
+                x86)    name="x86" ;;
+                x86_64) name="x64" ;;
+                arm64)  name="arm64" ;;
+              esac
+              zip -qr "../ewfacquire-${VERSION}-windows-${name}.zip" "${arch}/"
+            done
+          )
+          ls -la ewfacquire-*-windows-*.zip
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.package.outputs.tag }}
+          PRERELEASE: ${{ steps.package.outputs.prerelease }}
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          # Start from a clean slate so rebuilds replace the previous
+          # release and stale tags cannot block the new one.
+          gh release delete "${TAG}" --cleanup-tag -y >/dev/null 2>&1 || true
+          git push origin ":refs/tags/${TAG}" >/dev/null 2>&1 || true
+
+          {
+            echo "Cross-compiled Windows builds of ewfacquire and the other ewf tools."
+            echo
+            echo "| Archive | Target |"
+            echo "|---------|--------|"
+            echo "| \`ewfacquire-${VERSION}-windows-x86.zip\` | Windows x86 (32-bit) |"
+            echo "| \`ewfacquire-${VERSION}-windows-x64.zip\` | Windows x64 (64-bit) |"
+            echo "| \`ewfacquire-${VERSION}-windows-arm64.zip\` | Windows on ARM (ARM64) |"
+            echo
+            echo "## Build info"
+            echo
+            echo '```'
+            cat out/BUILD-INFO.txt
+            echo '```'
+            echo
+            echo "Built by [workflow run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+          } > release-notes.md
+
+          ARGS=(release create "${TAG}" ewfacquire-*-windows-*.zip
+                --target "${GITHUB_SHA}"
+                --title "ewfacquire ${VERSION} for Windows"
+                --notes-file release-notes.md)
+          if [ "${PRERELEASE}" = "true" ]; then
+            ARGS+=(--prerelease)
+          fi
+          gh release "${ARGS[@]}"

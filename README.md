@@ -65,14 +65,19 @@ regenerates its cue parser from a `.y` file during the build.
 ## CI (GitHub Actions)
 
 `.github/workflows/build-windows.yml` runs the same Docker pipeline on
-GitHub Actions and uploads the binaries as artifacts:
+GitHub Actions and publishes the binaries two ways:
 
 - **Triggers:** every push to `main`, plus manual runs
   (*Run workflow*) with an optional `libewf_ref` input (tag/branch/commit;
   empty = latest release tag).
-- **Artifacts:** `ewfacquire-windows-x86`, `ewfacquire-windows-x64`,
+- **Workflow artifacts:** `ewfacquire-windows-x86`, `ewfacquire-windows-x64`,
   `ewfacquire-windows-arm64` — each containing the tools for that
   architecture plus `BUILD-INFO.txt`.
+- **GitHub release** (tag `ewf-<libewf-version>`, e.g. `ewf-20260924`):
+  per-architecture zip archives (`ewfacquire-<version>-windows-{x86,x64,arm64}.zip`)
+  with release notes containing the build info. Builds of an explicit
+  `libewf_ref` get a suffixed tag (`ewf-<version>-<ref>-<commit>`) and are
+  marked as pre-releases. Rebuilding replaces the previous release.
 
 ## Notes
 
