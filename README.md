@@ -62,6 +62,18 @@ Binaries land in `out/<arch>/` (`ewfacquire.exe` plus the other ewf tools:
 The image also provides `bison`/`flex` — libodraw (a libewf dependency)
 regenerates its cue parser from a `.y` file during the build.
 
+## CI (GitHub Actions)
+
+`.github/workflows/build-windows.yml` runs the same Docker pipeline on
+GitHub Actions and uploads the binaries as artifacts:
+
+- **Triggers:** every push to `main`, plus manual runs
+  (*Run workflow*) with an optional `libewf_ref` input (tag/branch/commit;
+  empty = latest release tag).
+- **Artifacts:** `ewfacquire-windows-x86`, `ewfacquire-windows-x64`,
+  `ewfacquire-windows-arm64` — each containing the tools for that
+  architecture plus `BUILD-INFO.txt`.
+
 ## Notes
 
 - **Windows ARM64**: the `arm64/` binaries run on Windows 10/11 on ARM

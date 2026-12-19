@@ -1,0 +1,88 @@
+# Builds the Windows ewf tools (ewfacquire & friends) with the Docker
+# cross-compilation pipeline and uploads them as artifacts:
+#
+#   ewfacquire-windows-x86   -> out/x86/    (Windows x86, 32-bit)
+#   ewfacquire-windows-x64   -> out/x86_64/ (Windows x64, 64-bit)
+#   ewfacquire-windows-arm64 -> out/arm64/  (Windows on ARM, ARM64)
+name: Build Windows binaries
+
+on:
+  workflow_dispatch:
+    inputs:
+      libewf_ref:
+        description: >
+          libewf git ref to build (tag, branch, or commit).
+          Leave empty for the latest release tag.
+        required: false
+        type: string
+        default: ""
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Build Docker image
+        run: docker build -t ewfacquire-win-build .
+
+      - name: Run cross-compilation pipeline
+        env:
+          LIBEWF_REF: ${{ github.event.inputs.libewf_ref || '' }}
+        run: |
+          mkdir -p out
+          docker run --rm \
+            -e "BUILD_UID=$(id -u)" -e "BUILD_GID=$(id -g)" \
+            -e "LIBEWF_REF=${LIBEWF_REF}" \
+            -v "${PWD}/out:/out" \
+            ewfacquire-win-build
+
+      - name: Verify binaries
+        run: |
+          file out/*/ewfacquire.exe
+          test -s out/x86/ewfacquire.exe
+          test -s out/x86_64/ewfacquire.exe
+          test -s out/arm64/ewfacquire.exe
+          file out/x86/ewfacquire.exe | grep -q "Intel"
+          file out/x86_64/ewfacquire.exe | grep -q "x86-64"
+          file out/arm64/ewfacquire.exe | grep -qE "ARM64|Aarch64"
+
+      - name: Include build info in each artifact
+        run: |
+          for d in out/x86 out/x86_64 out/arm64; do
+            cp out/BUILD-INFO.txt "${d}/BUILD-INFO.txt"
+          done
+
+      - name: Upload Windows x86 (32-bit) binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: ewfacquire-windows-x86
+          path: out/x86/
+          if-no-files-found: error
+
+      - name: Upload Windows x64 binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: ewfacquire-windows-x64
+          path: out/x86_64/
+          if-no-files-found: error
+
+      - name: Upload Windows ARM64 binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: ewfacquire-windows-arm64
+          path: out/arm64/
+          if-no-files-found: error
