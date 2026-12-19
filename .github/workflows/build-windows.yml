@@ -159,7 +159,9 @@ jobs:
             echo "Built by [workflow run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
           } > release-notes.md
 
-          ARGS=(release create "${TAG}" ewfacquire-*-windows-*.zip
+          # ARGS holds only the arguments for the "create" subcommand;
+          # the "release" subcommand is already part of the gh invocation below.
+          ARGS=(create "${TAG}" ewfacquire-*-windows-*.zip
                 --target "${GITHUB_SHA}"
                 --title "ewfacquire ${VERSION} for Windows"
                 --notes-file release-notes.md)
